@@ -1,0 +1,14 @@
+application:
+  name: image2-proxy
+  version: 1.0.0
+  env: dev
+
+settings:
+  koa:
+    server:
+      - { port: 3000, host: "0.0.0.0" }
+
+koa:
+  server:
+    port: 3000
+    host: "0.0.0.0"
