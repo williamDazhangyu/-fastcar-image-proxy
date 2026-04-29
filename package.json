@@ -1,57 +1,57 @@
 {
-  "name": "@fastcar/image-proxy",
-  "version": "1.0.0",
-  "description": "Image generation workbench with a FastCar CORS proxy",
-  "main": "dist/app.js",
-  "bin": {
-    "image-proxy": "bin/image-proxy.cjs"
-  },
-  "files": [
-    "bin/",
-    "dist/",
-    "resource/",
-    "index.html",
-    "README.md",
-    "ecosystem.config.cjs"
-  ],
-  "scripts": {
-    "build": "tsc",
-    "start": "npm run build && node bin/image-proxy.cjs",
-    "dev": "ts-node-dev --respawn src/app.ts",
-    "serve": "node dist/app.js",
-    "up": "npm run pm2:start",
-    "down": "npm run pm2:stop",
-    "pm2:start": "npm run build && pm2 start ecosystem.config.cjs --update-env",
-    "pm2:stop": "pm2 stop image-proxy",
-    "pm2:restart": "npm run build && pm2 restart image-proxy --update-env",
-    "pm2:delete": "pm2 delete image-proxy",
-    "pm2:logs": "pm2 logs image-proxy",
-    "pm2:status": "pm2 status image-proxy",
-    "prepublishOnly": "npm run build"
-  },
-  "keywords": [
-    "fastcar",
-    "cors",
-    "proxy",
-    "image",
-    "koa"
-  ],
-  "author": "",
-  "license": "ISC",
-  "dependencies": {
-    "@fastcar/core": "^0.3.20",
-    "@fastcar/cossdk": "^0.1.4",
-    "@fastcar/koa": "^0.1.23",
-    "@fastcar/server": "^0.0.5",
-    "koa": "^3.1.1",
-    "pm2": "^5.4.3",
-    "reflect-metadata": "^0.2.2"
-  },
-  "devDependencies": {
-    "@types/koa": "^2.15.0",
-    "@types/node": "^20.0.0",
-    "ts-node": "^10.9.0",
-    "ts-node-dev": "^2.0.0",
-    "typescript": "^5.6.0"
-  }
+	"name": "@fastcar/image-proxy",
+	"version": "1.0.1",
+	"description": "Image generation workbench with a FastCar CORS proxy",
+	"main": "dist/app.js",
+	"bin": {
+		"image-proxy": "bin/image-proxy.cjs"
+	},
+	"files": [
+		"bin/",
+		"dist/",
+		"resource/",
+		"index.html",
+		"README.md",
+		"ecosystem.config.cjs"
+	],
+	"scripts": {
+		"build": "tsc",
+		"start": "npm run build && node bin/image-proxy.cjs",
+		"dev": "ts-node-dev --respawn src/app.ts",
+		"serve": "node dist/app.js",
+		"up": "npm run pm2:start",
+		"down": "npm run pm2:stop",
+		"pm2:start": "npm run build && pm2 start ecosystem.config.cjs --update-env",
+		"pm2:stop": "pm2 stop image-proxy",
+		"pm2:restart": "npm run build && pm2 restart image-proxy --update-env",
+		"pm2:delete": "pm2 delete image-proxy",
+		"pm2:logs": "pm2 logs image-proxy",
+		"pm2:status": "pm2 status image-proxy",
+		"prepublishOnly": "npm run build"
+	},
+	"keywords": [
+		"fastcar",
+		"cors",
+		"proxy",
+		"image",
+		"koa"
+	],
+	"author": "",
+	"license": "ISC",
+	"dependencies": {
+		"@fastcar/core": "^0.3.20",
+		"@fastcar/cossdk": "^0.1.4",
+		"@fastcar/koa": "^0.1.23",
+		"@fastcar/server": "^0.0.5",
+		"koa": "^3.1.1",
+		"pm2": "^5.4.3",
+		"reflect-metadata": "^0.2.2"
+	},
+	"devDependencies": {
+		"@types/koa": "^2.15.0",
+		"@types/node": "^20.0.0",
+		"ts-node": "^10.9.0",
+		"ts-node-dev": "^2.0.0",
+		"typescript": "^5.6.0"
+	}
 }

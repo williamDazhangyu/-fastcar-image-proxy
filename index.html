@@ -271,6 +271,13 @@
         align-items: center;
       }
 
+      .optimizer-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+      }
+
       .optimizer-note,
       .optimized-prompt {
         color: var(--muted);
@@ -295,6 +302,12 @@
       .optimizer-actions.active {
         display: flex;
         flex-wrap: wrap;
+      }
+
+      .optimizer-elapsed {
+        min-width: 46px;
+        padding: 7px 10px;
+        font-size: 0.78rem;
       }
 
       .creator-card-footer {
@@ -1325,7 +1338,10 @@
           <div class="prompt-optimizer">
             <div class="prompt-optimizer-head">
               <span class="optimizer-note">可用文本推理模型结合当前文本和参考图优化提示词；采用后会覆盖上方输入框。</span>
-              <button class="secondary" id="optimizePromptBtn" type="button">优化提示词</button>
+              <span class="optimizer-trigger">
+                <button class="secondary" id="optimizePromptBtn" type="button">优化提示词</button>
+                <strong id="optimizeElapsedTime" class="elapsed-badge optimizer-elapsed" hidden>0s</strong>
+              </span>
             </div>
             <small id="optimizedPromptText" class="optimized-prompt"></small>
             <div id="optimizerActions" class="optimizer-actions">
@@ -1653,6 +1669,7 @@
       const outputTokens = document.querySelector("#outputTokens");
       const totalTokens = document.querySelector("#totalTokens");
       const elapsedTime = document.querySelector("#elapsedTime");
+      const optimizeElapsedTime = document.querySelector("#optimizeElapsedTime");
       const requestDebug = document.querySelector("#requestDebug");
       const preview = document.querySelector("#preview");
       const inlineResult = document.querySelector(".inline-result");
@@ -1665,6 +1682,8 @@
       let pendingOptimizedPrompt = "";
       let timerId = null;
       let timerStartedAt = 0;
+      let optimizeTimerId = null;
+      let optimizeStartedAt = 0;
       const oldSettingsKey = "gpt-image2-web-test";
       const settingsKey = "gpt-image-workbench-settings";
       const profilesKey = "gpt-image-workbench-api-profiles";
@@ -1840,6 +1859,9 @@
         },
       };
 
+      const defaultImageModel = "gpt-image-2";
+      const defaultTextModel = "gpt-5.5";
+
       function loadJson(key, fallback) {
         try {
           return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback));
@@ -1934,9 +1956,9 @@
         );
       }
 
-      if (!supportedModels.has(saved.model)) saved.model = "gpt-image-1.5";
+      if (!supportedModels.has(saved.model)) saved.model = defaultImageModel;
       if (!modelProviders[saved.modelProvider]) saved.modelProvider = providerForModel(saved.model);
-      if (!saved.textModel) saved.textModel = "gpt-4o-mini";
+      if (!saved.textModel) saved.textModel = defaultTextModel;
       if (!textModelProviders[saved.textModelProvider]) saved.textModelProvider = providerForTextModel(saved.textModel);
       if (!saved.textReasoningEffort) saved.textReasoningEffort = "off";
       if (!["local", "cos"].includes(saved.resultStorage)) saved.resultStorage = "local";
@@ -1956,6 +1978,35 @@
 
       function saveProfiles() {
         localStorage.setItem(profilesKey, JSON.stringify(apiProfiles));
+      }
+
+      function saveCurrentSettings(patch = {}) {
+        const data = Object.fromEntries(new FormData(form));
+        const persisted = {
+          ...saved,
+          activeProfileId: profileSelect.value,
+          baseUrl: data.baseUrl,
+          textBaseUrl: data.textBaseUrl,
+          textApiKey: data.textApiKey,
+          modelProvider: data.modelProvider,
+          model: data.model,
+          textModelProvider: data.textModelProvider,
+          textModel: data.textModel,
+          textReasoningEffort: data.textReasoningEffort,
+          count: data.count,
+          size: data.size,
+          quality: data.quality,
+          outputFormat: data.outputFormat,
+          historyLimit: data.historyLimit,
+          resultStorage: data.resultStorage || "local",
+          prompt: data.prompt,
+          useConversationContext: Boolean(data.useConversationContext),
+          saveApiKey: Boolean(data.saveApiKey),
+          ...patch,
+        };
+        Object.assign(saved, persisted);
+        localStorage.setItem(settingsKey, JSON.stringify(persisted));
+        return persisted;
       }
 
       function saveHistory() {
@@ -2176,6 +2227,7 @@
         setCosUploadStatus("");
         setElapsedText("0s");
         setOptimizedPrompt("");
+        stopOptimizeTimer(false);
         renderSessions();
         renderHistory();
         setStatus("已开启新的创作会话。", "ok");
@@ -2241,14 +2293,14 @@
         profileSelect.value = apiProfiles.some((profile) => profile.id === selectedId) ? selectedId : "";
       }
 
-      function applyProfile(profile) {
+      function applyProfile(profile, fallbackSettings = {}) {
         if (!profile) return;
         profileSelect.value = profile.id;
         profileName.value = profile.name;
         form.elements.baseUrl.value = profile.baseUrl;
         form.elements.apiKey.value = profile.apiKey || "";
-        form.elements.textBaseUrl.value = profile.textBaseUrl || "";
-        form.elements.textApiKey.value = profile.textApiKey || "";
+        form.elements.textBaseUrl.value = formatTextEndpointUrl(profile.textBaseUrl || fallbackSettings.textBaseUrl || "");
+        form.elements.textApiKey.value = profile.textApiKey || fallbackSettings.textApiKey || "";
         form.elements.saveApiKey.checked = true;
       }
 
@@ -2272,7 +2324,7 @@
           option.textContent = model.label;
           form.elements.model.appendChild(option);
         }
-        const fallback = provider.models[0]?.value || "gpt-image-1.5";
+        const fallback = provider.models[0]?.value || defaultImageModel;
         form.elements.model.value = provider.models.some((model) => model.value === selectedModel)
           ? selectedModel
           : fallback;
@@ -2321,7 +2373,7 @@
       }
 
       renderProfiles(saved.activeProfileId);
-      applyProfile(apiProfiles.find((profile) => profile.id === saved.activeProfileId));
+      applyProfile(apiProfiles.find((profile) => profile.id === saved.activeProfileId), saved);
       renderHistory();
       renderSessions();
       renderConversation();
@@ -2361,7 +2413,7 @@
         const name = profileName.value.trim() || form.elements.baseUrl.value.trim() || "未命名配置";
         const baseUrl = form.elements.baseUrl.value.trim();
         const apiKey = form.elements.apiKey.value.trim();
-        const textBaseUrl = form.elements.textBaseUrl.value.trim();
+        const textBaseUrl = syncTextEndpointInput();
         const textApiKey = form.elements.textApiKey.value.trim();
 
         if (!baseUrl) {
@@ -2428,13 +2480,13 @@
       });
 
       function selectedModel() {
-        return new FormData(form).get("model") || "gpt-image-1.5";
+        return new FormData(form).get("model") || defaultImageModel;
       }
 
       function selectedModelCapability() {
         return (
           allModels.find((model) => model.value === selectedModel()) ||
-          modelProviders.openai.models.find((model) => model.value === "gpt-image-1.5")
+          modelProviders.openai.models.find((model) => model.value === defaultImageModel)
         );
       }
 
@@ -2464,11 +2516,24 @@
       form.elements.modelProvider.addEventListener("change", () => {
         renderProviderModels(form.elements.modelProvider.value);
         updateReferenceUploadState();
+        saveCurrentSettings();
       });
-      form.elements.model.addEventListener("change", updateReferenceUploadState);
+      form.elements.model.addEventListener("change", () => {
+        updateReferenceUploadState();
+        saveCurrentSettings();
+      });
       form.elements.textModelProvider.addEventListener("change", () => {
         renderTextProviderModels(form.elements.textModelProvider.value);
+        saveCurrentSettings();
       });
+      form.elements.textModel.addEventListener("change", saveCurrentSettings);
+      form.elements.textReasoningEffort.addEventListener("change", saveCurrentSettings);
+      form.elements.textBaseUrl.addEventListener("input", saveCurrentSettings);
+      form.elements.textBaseUrl.addEventListener("blur", () => {
+        syncTextEndpointInput();
+        saveCurrentSettings();
+      });
+      form.elements.textApiKey.addEventListener("input", saveCurrentSettings);
       updateReferenceUploadState();
 
       function endpointFromUrl(rawUrl, mode) {
@@ -2490,6 +2555,17 @@
           return `${url}/chat/completions`;
         }
         return `${url}/v1/chat/completions`;
+      }
+
+      function formatTextEndpointUrl(rawUrl) {
+        const url = String(rawUrl || "").trim();
+        return url ? chatEndpointFromUrl(url) : "";
+      }
+
+      function syncTextEndpointInput() {
+        const formattedUrl = formatTextEndpointUrl(form.elements.textBaseUrl.value);
+        if (formattedUrl) form.elements.textBaseUrl.value = formattedUrl;
+        return formattedUrl;
       }
 
       function shouldUseLocalProxy() {
@@ -2587,6 +2663,33 @@
           updateElapsedTime();
         }
         elapsedTime.hidden = true;
+      }
+
+      function setOptimizeElapsedText(value) {
+        optimizeElapsedTime.textContent = value;
+      }
+
+      function updateOptimizeElapsedTime() {
+        setOptimizeElapsedText(formatElapsed(Date.now() - optimizeStartedAt));
+      }
+
+      function startOptimizeTimer() {
+        stopOptimizeTimer(false);
+        optimizeStartedAt = Date.now();
+        setOptimizeElapsedText("0s");
+        optimizeElapsedTime.hidden = false;
+        optimizeTimerId = setInterval(updateOptimizeElapsedTime, 1000);
+      }
+
+      function stopOptimizeTimer(keepVisible = true) {
+        if (optimizeTimerId) {
+          clearInterval(optimizeTimerId);
+          optimizeTimerId = null;
+        }
+        if (optimizeStartedAt) {
+          updateOptimizeElapsedTime();
+        }
+        optimizeElapsedTime.hidden = !keepVisible;
       }
 
       function showEmpty(message) {
@@ -2725,11 +2828,12 @@
       }
 
       async function optimizePrompt() {
+        stopOptimizeTimer(false);
         const data = Object.fromEntries(new FormData(form));
         const currentPrompt = promptWithSelectedStyle(data.prompt);
         const textModel = String(data.textModel || "").trim();
         const baseUrl = String(data.baseUrl || "").trim();
-        const textBaseUrl = String(data.textBaseUrl || "").trim();
+        const textBaseUrl = formatTextEndpointUrl(data.textBaseUrl);
         const apiKey = String(data.textApiKey || data.apiKey || "").trim();
 
         if (!(textBaseUrl || baseUrl) || !apiKey || !textModel) {
@@ -2742,6 +2846,8 @@
           return;
         }
 
+        if (textBaseUrl) form.elements.textBaseUrl.value = textBaseUrl;
+        saveCurrentSettings({ textBaseUrl: form.elements.textBaseUrl.value });
         const endpoint = textBaseUrl || chatEndpointFromUrl(baseUrl);
         const selectedProvider = String(data.textModelProvider || "");
         const canUseVisionContent = ["openai", "google", "alibaba", "glm", "kimi"].includes(selectedProvider);
@@ -2785,6 +2891,7 @@
         optimizedPromptText.classList.add("active");
         optimizerActions.classList.remove("active");
         optimizePromptBtn.disabled = true;
+        startOptimizeTimer();
         setStatus("正在调用文本推理模型优化提示词。", "ok");
 
         try {
@@ -2818,6 +2925,7 @@
           optimizedPromptText.classList.add("active");
           setStatus("提示词优化失败。", "bad");
         } finally {
+          stopOptimizeTimer();
           optimizePromptBtn.disabled = false;
         }
       }
@@ -3261,12 +3369,14 @@
         if (!pendingOptimizedPrompt) return;
         form.elements.prompt.value = pendingOptimizedPrompt;
         setOptimizedPrompt("");
+        stopOptimizeTimer(false);
         form.elements.prompt.focus();
         setStatus("已采用优化提示词并覆盖当前输入框。", "ok");
       });
 
       discardOptimizedPromptBtn.addEventListener("click", () => {
         setOptimizedPrompt("");
+        stopOptimizeTimer(false);
         setStatus("已忽略本次优化提示词。");
       });
 
@@ -3303,6 +3413,7 @@
         form.elements.textApiKey.value = "";
         form.elements.saveApiKey.checked = false;
         setOptimizedPrompt("");
+        stopOptimizeTimer(false);
         setStatus("已清除浏览器保存的接口配置。", "ok");
         showEmpty("保存信息已清除，其他表单内容可继续手动填写。");
       });
@@ -3310,6 +3421,7 @@
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
 
+        syncTextEndpointInput();
         const data = Object.fromEntries(new FormData(form));
         const styledPrompt = promptWithSelectedStyle(data.prompt);
         const refFiles = referenceFiles;
